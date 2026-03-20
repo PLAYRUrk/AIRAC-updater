@@ -266,8 +266,12 @@ def check_vk_source() -> Optional[AiracOnlineData]:
     # List files on Yandex Disk
     files = _list_yadisk_files(latest.yadisk_url)
 
+    # Determine actual cycle from filenames on disk (may be newer than VK post text)
+    disk_cycles = [f.cycle for f in files if f.cycle]
+    actual_cycle = max(disk_cycles) if disk_cycles else latest.cycle
+
     return AiracOnlineData(
-        cycle=latest.cycle,
+        cycle=actual_cycle,
         post_id=latest.post_id,
         yadisk_url=latest.yadisk_url,
         files=files,

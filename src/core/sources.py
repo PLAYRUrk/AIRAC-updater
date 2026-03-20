@@ -166,10 +166,14 @@ def check_vk_simods() -> Optional[AiracSource]:
             cycle=cm.group(1) if cm else cycle,
         ))
 
+    # Determine actual cycle from filenames on disk (may be newer than VK post text)
+    disk_cycles = [f.cycle for f in files if f.cycle]
+    actual_cycle = max(disk_cycles) if disk_cycles else cycle
+
     return AiracSource(
         id="vk_simods", name="SiMods VK + Yandex Disk",
-        description=f"AIRAC {cycle} — {len(files)} файлов (пост #{post_id})",
-        cycle=cycle, files=files, url=yd_url,
+        description=f"AIRAC {actual_cycle} — {len(files)} файлов (пост #{post_id})",
+        cycle=actual_cycle, files=files, url=yd_url,
     )
 
 
