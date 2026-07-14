@@ -3,6 +3,7 @@
 import logging
 import shutil
 import threading
+import time
 from datetime import date
 from pathlib import Path
 from tkinter import messagebox
@@ -287,6 +288,18 @@ class App(ctk.CTk):
             results = []
             total = len(selected)
 
+            # Throttle UI updates: packages may contain tens of thousands of
+            # files, and scheduling an after() per file floods the Tk event
+            # loop and freezes the window.
+            throttle = {"value": -1.0, "ts": 0.0}
+
+            def set_progress(v):
+                now = time.monotonic()
+                if v >= 1.0 or v - throttle["value"] >= 0.005 or now - throttle["ts"] >= 0.1:
+                    throttle["value"] = v
+                    throttle["ts"] = now
+                    self.after(0, lambda: self._progress_bar.set(v))
+
             for i, (det, sf) in enumerate(selected):
                 target = det.target
                 step_base = i / total
@@ -296,7 +309,7 @@ class App(ctk.CTk):
                     text=f"Скачивание: {n}..."))
 
                 def dl_progress(p, base=step_base, size=step_size):
-                    self.after(0, lambda: self._progress_bar.set(base + p * size * 0.7))
+                    set_progress(base + p * size * 0.6)
 
                 extracted = download_file(src, sf, dl_progress)
 
@@ -306,18 +319,20 @@ class App(ctk.CTk):
 
                 self._temp_dirs.append(extracted)
 
-                self.after(0, lambda n=target.name: self._progress_label.configure(
-                    text=f"Установка: {n}..."))
-
                 if self._config.get("backup_enabled", True):
+                    self.after(0, lambda n=target.name: self._progress_label.configure(
+                        text=f"Резервная копия: {n}..."))
                     try:
                         target.backup_current()
                     except Exception as e:
                         logger.warning(f"Backup failed for {target.name}: {e}")
 
+                self.after(0, lambda n=target.name: self._progress_label.configure(
+                    text=f"Установка: {n}..."))
+
                 try:
                     def inst_progress(p, base=step_base, size=step_size):
-                        self.after(0, lambda: self._progress_bar.set(base + size * (0.7 + p * 0.3)))
+                        set_progress(base + size * (0.7 + p * 0.3))
 
                     success = target.apply_update(extracted, inst_progress)
                     results.append((target.name, success,
