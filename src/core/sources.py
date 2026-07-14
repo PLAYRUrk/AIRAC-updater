@@ -11,21 +11,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from .airac_cycle import parse_cycle_from_header
+from .airac_cycle import parse_cycle_from_header, cycle_from_date, cycle_effective_date
 
 logger = logging.getLogger(__name__)
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
 
-def _http_get(url: str, timeout: int = 20) -> Optional[str]:
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8", errors="ignore")
-    except (urllib.error.URLError, OSError) as e:
-        logger.debug(f"GET failed {url}: {e}")
-        return None
+def _http_get(url: str, timeout: int = 20, retries: int = 2) -> Optional[str]:
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read().decode("utf-8", errors="ignore")
+        except (urllib.error.URLError, OSError) as e:
+            logger.debug(f"GET failed {url} (attempt {attempt + 1}/{retries}): {e}")
+    return None
 
 
 def _http_get_json(url: str, timeout: int = 20) -> Optional[dict]:
@@ -346,6 +347,83 @@ def download_github_file(file: SourceFile,
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# SOURCE 4: FAA CIFP (official, US coverage)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+FAA_CIFP_PAGE = "https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/cifp/download/"
+FAA_CIFP_DL = "https://aeronav.faa.gov/Upload_313-d/cifp/CIFP_{yymmdd}.zip"
+
+
+def check_faa_cifp() -> Optional[AiracSource]:
+    """Check the official FAA CIFP source.
+
+    FAA publishes ARINC-424 procedure data (FAACIFP18) on the standard
+    28-day AIRAC schedule. X-Plane 11/12 read the FAACIFP18 file natively
+    from `Custom Data`. Official and free, but US coverage only.
+    """
+    yymmdd = None
+    cycle = None
+
+    # Try to parse the current file name from the download page
+    html = _http_get(FAA_CIFP_PAGE)
+    if html:
+        m = re.search(r"CIFP_(\d{6})\.zip", html)
+        if m:
+            yymmdd = m.group(1)
+
+    # Fallback: compute the effective date of the current cycle
+    if yymmdd is None:
+        try:
+            cycle = cycle_from_date()
+            yymmdd = cycle_effective_date(cycle).strftime("%y%m%d")
+        except ValueError:
+            return None
+    else:
+        try:
+            from datetime import date
+            eff = date(2000 + int(yymmdd[:2]), int(yymmdd[2:4]), int(yymmdd[4:6]))
+            cycle = cycle_from_date(eff)
+        except ValueError:
+            cycle = None
+
+    fname = f"CIFP_{yymmdd}.zip"
+    files = [SourceFile(
+        name=fname, size=0,
+        download_url=FAA_CIFP_DL.format(yymmdd=yymmdd),
+        target_id="faa_cifp", cycle=cycle,
+    )]
+
+    return AiracSource(
+        id="faa_cifp", name="FAA CIFP (официальный)",
+        description=f"Официальные данные FAA (AIRAC {cycle}, только США/территории)" if cycle
+                    else "Официальные данные FAA (только США/территории)",
+        cycle=cycle, files=files, url=FAA_CIFP_PAGE,
+    )
+
+
+def download_faa_cifp_file(file: SourceFile,
+                           progress_cb: Optional[Callable] = None) -> Optional[Path]:
+    """Download and extract the FAA CIFP package (contains FAACIFP18)."""
+    tmp = Path(tempfile.mkdtemp(prefix="airac_cifp_"))
+    zip_path = tmp / file.name
+
+    if not _download_file(file.download_url, zip_path, progress_cb):
+        return None
+
+    extract_dir = tmp / "extracted"
+    extract_dir.mkdir()
+    try:
+        with zipfile.ZipFile(str(zip_path), "r") as zf:
+            zf.extractall(str(extract_dir))
+    except (zipfile.BadZipFile, OSError) as e:
+        logger.error(f"CIFP extract failed: {e}")
+        return None
+
+    zip_path.unlink(missing_ok=True)
+    return extract_dir
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Unified API
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -368,19 +446,25 @@ def check_all_sources() -> List[AiracSource]:
     if gh:
         sources.append(gh)
 
+    # Official: FAA CIFP (US coverage)
+    cifp = check_faa_cifp()
+    if cifp:
+        sources.append(cifp)
+
     return sources
 
 
 # Target mapping for VK SiMods files
 _SIM_FILE_PREFIXES = {
-    "xplane11": ["xplane11_native"],
-    "xplane12": ["xplane12_native"],
+    "xplane11": ["xplane11_native", "faa_cifp"],
+    "xplane12": ["xplane12_native", "faa_cifp"],
     "msfs2020": ["msfs2020"],
     "littlenavmap": ["lnm"],
     "pmdg737": ["pmdg"],
     "pmdg777": ["pmdg_777"],
     "toliss_a320": ["xplane12_native"],
     "toliss_a321": ["xplane12_native"],
+    "ixeg_737": ["ixeg737classic_native"],
 }
 
 
@@ -407,4 +491,6 @@ def download_file(source: AiracSource, file: SourceFile,
         return download_aerosors_file(file, progress_cb)
     elif source.id == "github_opensource":
         return download_github_file(file, progress_cb)
+    elif source.id == "faa_cifp":
+        return download_faa_cifp_file(file, progress_cb)
     return None

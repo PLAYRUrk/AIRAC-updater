@@ -8,3 +8,5 @@ build/
 *.egg-info/
 *.spec
 config.json
+vk.html
+cifp.html

@@ -19,6 +19,7 @@ class SettingsDialog(ctk.CTkToplevel):
         ("pmdg777", "PMDG 777"),
         ("toliss_a320", "ToLiss A320"),
         ("toliss_a321", "ToLiss A321"),
+        ("ixeg_737", "IXEG 737-300"),
     ]
 
     def __init__(self, master, config: dict, on_save=None):

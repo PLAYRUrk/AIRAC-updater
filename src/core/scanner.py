@@ -13,6 +13,7 @@ from ..simulators.msfs import MSFS
 from ..simulators.little_navmap import LittleNavMap
 from ..simulators.addons.pmdg import PMDG737, PMDG777
 from ..simulators.addons.toliss import ToLissA320, ToLissA321
+from ..simulators.addons.ixeg import IXEG737
 
 
 @dataclass
@@ -101,6 +102,14 @@ def scan_all(config: dict = None) -> List[DetectedTarget]:
         addons.append(ToLissA321(
             custom_path=get_custom_path(config, "toliss_a321"),
             xplane_path=xp_path
+        ))
+
+    # IXEG 737-300 (X-Plane 11)
+    ixeg_xp = xp11_path or xp12_path
+    if ixeg_xp or get_custom_path(config, "ixeg_737"):
+        addons.append(IXEG737(
+            custom_path=get_custom_path(config, "ixeg_737"),
+            xplane_path=ixeg_xp
         ))
 
     for addon in addons:

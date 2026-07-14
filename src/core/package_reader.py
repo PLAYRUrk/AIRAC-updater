@@ -33,10 +33,24 @@ def detect_package_type(file_list: List[str]) -> str:
     if any("manifest.json" in f for f in names_lower) and any("layout.json" in f for f in names_lower):
         return "msfs"
 
+    # Check for IXEG format (fmc_data with wpnav files + sidstar XMLs) —
+    # must be checked before PMDG, the wpnav file names overlap
+    if any("sidstar" in f for f in names_lower) or any("fmc_data" in f for f in names_lower):
+        return "ixeg"
+
     # Check for PMDG format
     pmdg_markers = ["wpnavapt.txt", "wpnavaid.txt", "wpnavfix.txt"]
     if any(any(m in f for m in pmdg_markers) for f in names_lower):
         return "pmdg"
+
+    # Check for GNS430 / Level-D format
+    gns430_markers = ["waypoints.txt", "navaids.txt", "ats.txt"]
+    if sum(any(f.endswith(m) for f in names_lower) for m in gns430_markers) >= 2:
+        return "gns430"
+
+    # Check for FAA CIFP (ARINC-424)
+    if any("faacifp" in f for f in names_lower):
+        return "cifp"
 
     # Check for Little NavMap sqlite format
     if any(f.endswith(".sqlite") for f in names_lower):
@@ -81,6 +95,9 @@ TYPE_DESCRIPTIONS = {
     "msfs": "MSFS Community пакет",
     "pmdg": "PMDG навигационные данные",
     "littlenavmap": "Little NavMap база данных",
+    "ixeg": "IXEG 737 навигационные данные",
+    "gns430": "GNS430 навигационные данные",
+    "cifp": "FAA CIFP (ARINC-424) для X-Plane",
     "unknown": "Неизвестный формат",
 }
 
@@ -89,6 +106,9 @@ COMPATIBLE_TARGETS = {
     "msfs": ["msfs2020"],
     "pmdg": ["pmdg737", "pmdg777"],
     "littlenavmap": ["littlenavmap"],
+    "ixeg": ["ixeg_737"],
+    "gns430": [],
+    "cifp": ["xplane11", "xplane12"],
     "unknown": [],
 }
 
