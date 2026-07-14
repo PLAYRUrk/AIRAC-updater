@@ -89,7 +89,8 @@ class LittleNavMap(SimulatorTarget):
     def get_expected_files(self) -> list[str]:
         return [".sqlite", ".exe"]
 
-    def apply_update(self, extracted_path: Path, progress_callback: Optional[Callable] = None) -> bool:
+    def apply_update(self, extracted_path: Path, progress_callback: Optional[Callable] = None,
+                     backup_dir: Optional[Path] = None) -> bool:
         navdata = self.get_navdata_path()
         if navdata is None:
             return False
@@ -102,7 +103,7 @@ class LittleNavMap(SimulatorTarget):
         # Strategy 1: Look for .sqlite files directly
         sqlite_files = list(extracted_path.rglob("*.sqlite"))
         if sqlite_files:
-            return self._install_sqlite(sqlite_files, navdata, progress_callback)
+            return self._install_sqlite(sqlite_files, navdata, progress_callback, backup_dir)
 
         # Strategy 2: Look for Inno Setup .exe installer — run in silent mode
         exe_files = list(extracted_path.rglob("*.exe"))
@@ -111,19 +112,21 @@ class LittleNavMap(SimulatorTarget):
                 return True
 
         # Strategy 3: Copy all files as-is (fallback)
-        all_files = [f for f in extracted_path.rglob("*") if f.is_file()]
-        if all_files:
-            return self._copy_all_files(all_files, extracted_path, navdata, progress_callback)
+        return self._install_tree(extracted_path, navdata, progress_callback, backup_dir)
 
-        return False
-
-    def _install_sqlite(self, sqlite_files, navdata, progress_callback):
+    def _install_sqlite(self, sqlite_files, navdata, progress_callback, backup_dir=None):
         """Install .sqlite database files directly."""
         total = len(sqlite_files)
         for i, src in enumerate(sqlite_files):
             dest = navdata / src.name
             if "navigraph" not in src.name.lower() and "navmap" not in src.name.lower():
                 dest = navdata / "little_navmap_navigraph.sqlite"
+            if backup_dir is not None and dest.exists():
+                try:
+                    backup_dir.mkdir(parents=True, exist_ok=True)
+                    os.replace(dest, backup_dir / dest.name)
+                except OSError:
+                    pass
             shutil.copy2(src, dest)
             if progress_callback:
                 progress_callback((i + 1) / total)
@@ -210,15 +213,3 @@ class LittleNavMap(SimulatorTarget):
             shutil.rmtree(temp_extract, ignore_errors=True)
 
         return False
-
-    def _copy_all_files(self, files, extracted_path, navdata, progress_callback):
-        """Fallback: copy all files to navdata directory."""
-        total = len(files)
-        for i, src in enumerate(files):
-            rel = src.relative_to(extracted_path)
-            dest = navdata / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
-            if progress_callback:
-                progress_callback((i + 1) / total)
-        return True

@@ -88,17 +88,8 @@ class UpdateManager:
                 ))
                 continue
 
-            # Backup
-            backup_path = None
-            if backup_enabled:
-                try:
-                    if on_progress:
-                        on_progress(name, 0.05)
-                    backup_path = target.backup_current()
-                    if backup_path:
-                        logger.info(f"Backup created: {backup_path}")
-                except Exception as e:
-                    logger.warning(f"Backup failed for {name}: {e}")
+            # Replaced files are moved into the backup dir during install
+            backup_path = target.make_backup_path() if backup_enabled else None
 
             # Apply update
             try:
@@ -107,7 +98,10 @@ class UpdateManager:
                         # Scale 0.1-1.0 for the actual copy
                         on_progress(name, 0.1 + p * 0.9)
 
-                success = target.apply_update(package.extracted_path, progress_cb)
+                success = target.apply_update(package.extracted_path, progress_cb,
+                                              backup_dir=backup_path)
+                if backup_path and backup_path.exists():
+                    logger.info(f"Backup of replaced files: {backup_path}")
 
                 if success:
                     results.append(UpdateResult(

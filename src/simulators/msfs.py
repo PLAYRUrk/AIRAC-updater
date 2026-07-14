@@ -134,7 +134,8 @@ class MSFS(SimulatorTarget):
     def get_expected_files(self) -> list[str]:
         return ["manifest.json", "layout.json"]
 
-    def apply_update(self, extracted_path: Path, progress_callback: Optional[Callable] = None) -> bool:
+    def apply_update(self, extracted_path: Path, progress_callback: Optional[Callable] = None,
+                     backup_dir: Optional[Path] = None) -> bool:
         community = self._find_community_path()
         if community is None:
             return False
@@ -150,23 +151,16 @@ class MSFS(SimulatorTarget):
 
         dest = community / source.name if source != extracted_path else community / "navigraph-navdata"
 
+        # The MSFS package must be replaced whole (layout.json lists every
+        # file) — move the old one aside as a backup or delete it
         if dest.exists():
-            shutil.rmtree(dest)
+            if backup_dir is not None:
+                try:
+                    backup_dir.mkdir(parents=True, exist_ok=True)
+                    os.replace(dest, backup_dir / dest.name)
+                except OSError:
+                    shutil.rmtree(dest)
+            else:
+                shutil.rmtree(dest)
 
-        files = list(source.rglob("*"))
-        total = len([f for f in files if f.is_file()])
-        done = 0
-
-        dest.mkdir(parents=True, exist_ok=True)
-
-        for item in files:
-            if item.is_file():
-                rel = item.relative_to(source)
-                target = dest / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, target)
-                done += 1
-                if progress_callback:
-                    progress_callback(done / total if total > 0 else 1.0)
-
-        return True
+        return self._install_tree(source, dest, progress_callback)

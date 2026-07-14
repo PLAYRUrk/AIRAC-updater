@@ -319,22 +319,22 @@ class App(ctk.CTk):
 
                 self._temp_dirs.append(extracted)
 
-                if self._config.get("backup_enabled", True):
-                    self.after(0, lambda n=target.name: self._progress_label.configure(
-                        text=f"Резервная копия: {n}..."))
-                    try:
-                        target.backup_current()
-                    except Exception as e:
-                        logger.warning(f"Backup failed for {target.name}: {e}")
-
                 self.after(0, lambda n=target.name: self._progress_label.configure(
                     text=f"Установка: {n}..."))
+
+                # Replaced files are moved into the backup dir during the
+                # install itself (per-file rename — no extra disk I/O)
+                backup_dir = None
+                if self._config.get("backup_enabled", True):
+                    backup_dir = target.make_backup_path()
 
                 try:
                     def inst_progress(p, base=step_base, size=step_size):
                         set_progress(base + size * (0.7 + p * 0.3))
 
-                    success = target.apply_update(extracted, inst_progress)
+                    success = target.apply_update(extracted, inst_progress, backup_dir=backup_dir)
+                    if backup_dir and backup_dir.exists():
+                        logger.info(f"Backup of replaced files: {backup_dir}")
                     results.append((target.name, success,
                                     "OK" if success else "Не удалось применить"))
                 except Exception as e:

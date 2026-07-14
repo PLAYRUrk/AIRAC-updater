@@ -9,7 +9,6 @@ per-airport XML procedures. AIRAC packages for it ship the same
 
 from pathlib import Path
 from typing import Callable, Optional
-import shutil
 
 from .base_addon import AircraftAddon
 from ...core.airac_cycle import parse_cycle_from_cycle_info
@@ -70,7 +69,8 @@ class IXEG737(AircraftAddon):
     def get_expected_files(self) -> list[str]:
         return ["wpnavaid.txt", "wpnavapt.txt", "wpnavfix.txt", "wpnavrte.txt"]
 
-    def apply_update(self, extracted_path: Path, progress_callback: Optional[Callable] = None) -> bool:
+    def apply_update(self, extracted_path: Path, progress_callback: Optional[Callable] = None,
+                     backup_dir: Optional[Path] = None) -> bool:
         fmc_data = self.get_navdata_path()
         if fmc_data is None:
             return False
@@ -79,22 +79,7 @@ class IXEG737(AircraftAddon):
         if source_root is None:
             return False
 
-        fmc_data.mkdir(parents=True, exist_ok=True)
-
-        files = [f for f in source_root.rglob("*") if f.is_file()]
-        total = len(files)
-        done = 0
-
-        for item in files:
-            rel = item.relative_to(source_root)
-            dest = fmc_data / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(item, dest)
-            done += 1
-            if progress_callback:
-                progress_callback(done / total if total > 0 else 1.0)
-
-        return True
+        return self._install_tree(source_root, fmc_data, progress_callback, backup_dir)
 
     @staticmethod
     def _find_fmc_data_root(extracted_path: Path) -> Optional[Path]:
